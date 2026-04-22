@@ -1,0 +1,2038 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TYPEHACK — Neural Typing Interface</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #050510;
+  --bg-panel: #0a0a1f;
+  --bg-panel2: #0d0d26;
+  --neon-cyan: #00ffff;
+  --neon-magenta: #ff00ff;
+  --neon-green: #00ff88;
+  --neon-yellow: #ffff44;
+  --error-red: #ff3355;
+  --text-primary: #e0e0ff;
+  --text-dim: #404060;
+  --text-mid: #8888aa;
+  --font-ui: 'Orbitron', 'Courier New', monospace;
+  --font-mono: 'Share Tech Mono', 'Courier New', monospace;
+  --glow-cyan: 0 0 8px #00ffff, 0 0 24px #00ffff44;
+  --glow-magenta: 0 0 8px #ff00ff, 0 0 24px #ff00ff44;
+  --glow-green: 0 0 8px #00ff88, 0 0 24px #00ff8844;
+  --panel-border: 1px solid #00ffff44;
+  --panel-shadow: 0 0 20px #00ffff11, inset 0 0 20px #00000044;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: 100%; height: 100%;
+  background: var(--bg);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  overflow: hidden;
+  user-select: none;
+}
+
+/* ── BACKGROUND ── */
+#matrix-canvas {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  z-index: 0; pointer-events: none; opacity: 0.12;
+}
+body::after {
+  content: '';
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, #00002211 2px, #00002211 4px);
+  pointer-events: none; z-index: 1;
+}
+
+/* ── OVERLAYS ── */
+#screen-flash {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  z-index: 9000; pointer-events: none;
+  background: var(--error-red);
+  opacity: 0;
+}
+#screen-flash.flash { animation: flashAnim 0.18s ease-out forwards; }
+
+#achievement-toast {
+  position: fixed; top: 20px; right: -400px; z-index: 9100;
+  background: var(--bg-panel); border: 1px solid var(--neon-green);
+  box-shadow: var(--glow-green); padding: 14px 20px; max-width: 320px;
+  border-radius: 4px; transition: right 0.4s cubic-bezier(0.175,0.885,0.32,1.275);
+}
+#achievement-toast.show { right: 20px; }
+#achievement-toast .toast-title { font-size: 10px; color: var(--neon-green); letter-spacing: 3px; margin-bottom: 4px; }
+#achievement-toast .toast-name { font-size: 14px; color: var(--text-primary); font-weight: 700; }
+
+#combo-flash {
+  position: fixed; bottom: 15%; left: 50%; transform: translateX(-50%);
+  z-index: 9100; pointer-events: none;
+  font-family: var(--font-ui); font-size: 28px; font-weight: 900;
+  color: var(--neon-cyan); text-shadow: var(--glow-cyan);
+  opacity: 0; letter-spacing: 4px;
+}
+#combo-flash.flash { animation: comboRise 1.2s ease-out forwards; }
+
+/* ── SCREEN SYSTEM ── */
+.screen {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  z-index: 10; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.2s, transform 0.2s;
+  transform: translateY(8px) scale(0.99);
+  padding: 20px;
+  overflow-y: auto;
+}
+.screen.active {
+  opacity: 1; pointer-events: all;
+  transform: translateY(0) scale(1);
+}
+
+/* ── PANELS ── */
+.panel {
+  background: var(--bg-panel);
+  border: var(--panel-border);
+  box-shadow: var(--panel-shadow);
+  backdrop-filter: blur(4px);
+  border-radius: 6px;
+  padding: 28px 32px;
+}
+.panel-sm { padding: 16px 20px; }
+.panel-title {
+  font-family: var(--font-ui); font-size: 11px; letter-spacing: 4px;
+  color: var(--neon-cyan); margin-bottom: 20px; text-transform: uppercase;
+}
+
+/* ── TYPOGRAPHY ── */
+.neon-title {
+  font-family: var(--font-ui); font-weight: 900; letter-spacing: 8px;
+  color: var(--neon-cyan); text-shadow: var(--glow-cyan);
+  animation: flicker 4s infinite;
+  text-transform: uppercase;
+}
+.neon-title-magenta {
+  font-family: var(--font-ui); font-weight: 900; letter-spacing: 6px;
+  color: var(--neon-magenta); text-shadow: var(--glow-magenta);
+  animation: flicker 3s infinite 1s;
+}
+.label {
+  font-size: 10px; letter-spacing: 3px; color: var(--text-mid);
+  text-transform: uppercase; margin-bottom: 6px;
+}
+.value {
+  font-size: 24px; font-weight: 700; color: var(--text-primary);
+}
+
+/* ── BUTTONS ── */
+.btn {
+  font-family: var(--font-ui); font-size: 12px; letter-spacing: 3px;
+  text-transform: uppercase; cursor: pointer;
+  background: transparent; color: var(--neon-cyan);
+  border: 1px solid var(--neon-cyan);
+  padding: 12px 28px; border-radius: 3px;
+  transition: all 0.15s;
+  position: relative; overflow: hidden;
+}
+.btn:hover {
+  background: #00ffff18;
+  box-shadow: var(--glow-cyan);
+  transform: translateY(-1px);
+}
+.btn:active { transform: translateY(0); }
+.btn-magenta { color: var(--neon-magenta); border-color: var(--neon-magenta); }
+.btn-magenta:hover { background: #ff00ff18; box-shadow: var(--glow-magenta); }
+.btn-green { color: var(--neon-green); border-color: var(--neon-green); }
+.btn-green:hover { background: #00ff8818; box-shadow: var(--glow-green); }
+.btn-red { color: var(--error-red); border-color: var(--error-red); }
+.btn-red:hover { background: #ff335518; box-shadow: 0 0 8px #ff3355, 0 0 20px #ff335544; }
+.btn-large { font-size: 14px; padding: 16px 40px; letter-spacing: 5px; }
+.btn-sm { font-size: 10px; padding: 8px 16px; letter-spacing: 2px; }
+.btn.selected { background: #00ffff22; box-shadow: var(--glow-cyan); }
+
+/* ── SCREEN: BOOT ── */
+#screen-boot {
+  background: radial-gradient(ellipse at center, #050525 0%, var(--bg) 70%);
+}
+.boot-content { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 32px; }
+.boot-title { font-size: clamp(48px, 10vw, 96px); }
+.boot-subtitle { font-size: 11px; letter-spacing: 8px; color: var(--text-mid); }
+.boot-form { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 320px; }
+.boot-input {
+  width: 100%; background: var(--bg-panel); border: 1px solid var(--neon-cyan);
+  color: var(--neon-cyan); font-family: var(--font-mono); font-size: 18px;
+  padding: 12px 16px; border-radius: 3px; outline: none; letter-spacing: 4px;
+  text-align: center; caret-color: var(--neon-cyan);
+  box-shadow: var(--glow-cyan);
+}
+.boot-input::placeholder { color: var(--text-dim); letter-spacing: 2px; }
+.boot-input:focus { box-shadow: var(--glow-cyan), 0 0 0 1px var(--neon-cyan); }
+
+/* ── SCREEN: HUB ── */
+.hub-wrap { width: min(700px, 100%); display: flex; flex-direction: column; gap: 20px; }
+.hub-header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding-bottom: 20px; border-bottom: 1px solid var(--text-dim);
+}
+.hub-player { font-size: 22px; font-weight: 700; color: var(--neon-cyan); letter-spacing: 4px; }
+.hub-streak { font-size: 11px; letter-spacing: 2px; color: var(--neon-yellow); }
+.hub-level-row { display: flex; align-items: center; gap: 16px; }
+.hub-level-badge {
+  background: var(--bg-panel2); border: 1px solid var(--neon-magenta);
+  padding: 8px 16px; border-radius: 3px;
+  font-size: 11px; letter-spacing: 2px; color: var(--neon-magenta);
+}
+.xp-bar-wrap { flex: 1; }
+.xp-bar-bg {
+  height: 6px; background: var(--bg-panel2); border-radius: 3px;
+  border: 1px solid var(--text-dim); overflow: hidden;
+}
+.xp-bar-fill {
+  height: 100%; background: var(--neon-magenta);
+  box-shadow: 0 0 8px var(--neon-magenta);
+  border-radius: 3px; transition: width 0.5s ease;
+}
+.xp-label { font-size: 9px; color: var(--text-mid); letter-spacing: 1px; margin-top: 4px; }
+.hub-nav { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+.hub-btn { width: 100%; padding: 20px 12px; font-size: 11px; letter-spacing: 2px; }
+.hub-achievements { display: flex; flex-wrap: wrap; gap: 8px; }
+.badge {
+  font-size: 9px; letter-spacing: 2px; padding: 5px 10px; border-radius: 2px;
+  border: 1px solid var(--text-dim); color: var(--text-dim);
+}
+.badge.unlocked { border-color: var(--neon-yellow); color: var(--neon-yellow); }
+
+/* ── SCREEN: RACE SELECT ── */
+.race-select-wrap { width: min(600px, 100%); display: flex; flex-direction: column; gap: 24px; }
+.option-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.option-row .btn { flex: 1; min-width: 80px; }
+
+/* ── SCREEN: RACE ACTIVE ── */
+#screen-race { justify-content: flex-start; padding-top: 40px; }
+.race-wrap { width: min(820px, 100%); display: flex; flex-direction: column; gap: 20px; }
+.race-stats-bar {
+  display: flex; gap: 32px; padding: 14px 24px;
+  background: var(--bg-panel); border: var(--panel-border);
+  border-radius: 4px; align-items: center;
+}
+.race-stat { display: flex; flex-direction: column; align-items: center; }
+.race-stat-value { font-size: 28px; font-weight: 700; color: var(--neon-cyan); line-height: 1; }
+.race-stat-label { font-size: 9px; letter-spacing: 2px; color: var(--text-mid); margin-top: 2px; }
+.race-timer { font-size: 32px; font-weight: 900; color: var(--neon-magenta); margin-left: auto; }
+.race-text-box {
+  background: var(--bg-panel); border: var(--panel-border);
+  border-radius: 4px; padding: 28px 32px; min-height: 120px;
+  font-family: var(--font-mono); font-size: 22px; line-height: 1.8;
+  letter-spacing: 1px; overflow: hidden; position: relative;
+}
+.char { position: relative; }
+.char-pending { color: var(--text-dim); }
+.char-correct { color: var(--neon-cyan); }
+.char-wrong { color: var(--error-red); text-decoration: underline; }
+.char-active { color: var(--text-primary); }
+.char-active::after {
+  content: ''; position: absolute; bottom: -2px; left: 0; width: 2px; height: 100%;
+  background: var(--neon-cyan); box-shadow: var(--glow-cyan);
+  animation: blink 0.8s step-end infinite;
+}
+.race-hint { font-size: 11px; color: var(--text-dim); letter-spacing: 2px; text-align: center; }
+
+/* ── SCREEN: RACE RESULTS ── */
+.results-wrap { width: min(500px, 100%); display: flex; flex-direction: column; gap: 20px; align-items: center; }
+.results-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; width: 100%; }
+.result-stat {
+  background: var(--bg-panel); border: var(--panel-border);
+  padding: 20px; text-align: center; border-radius: 4px;
+}
+.result-stat .value { font-size: 40px; color: var(--neon-cyan); }
+.results-xp { font-size: 16px; color: var(--neon-green); letter-spacing: 3px; }
+.new-high-score {
+  font-size: 13px; letter-spacing: 4px; color: var(--neon-yellow);
+  text-shadow: 0 0 8px var(--neon-yellow); animation: flicker 1s infinite;
+}
+.results-btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+
+/* ── SCREEN: GALAXY MAP ── */
+#screen-galaxy { justify-content: flex-start; padding-top: 20px; }
+.galaxy-wrap { width: min(800px, 100%); display: flex; flex-direction: column; gap: 16px; }
+.galaxy-svg-wrap {
+  background: var(--bg-panel); border: var(--panel-border);
+  border-radius: 6px; padding: 16px; overflow: hidden;
+}
+#galaxy-svg { width: 100%; height: auto; display: block; }
+.galaxy-tier-info { font-size: 10px; color: var(--text-dim); letter-spacing: 2px; text-align: center; }
+
+/* ── SCREEN: ZONE BRIEFING ── */
+.brief-wrap { width: min(680px, 100%); display: flex; flex-direction: column; gap: 24px; align-items: center; }
+.brief-header { text-align: center; }
+.brief-district { font-size: 28px; font-weight: 900; letter-spacing: 6px; color: var(--neon-cyan); text-shadow: var(--glow-cyan); }
+.brief-finger { font-size: 11px; letter-spacing: 3px; color: var(--text-mid); margin-top: 8px; }
+.brief-keys {
+  display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 12px;
+}
+.key-chip {
+  background: var(--bg-panel2); border: 1px solid var(--neon-cyan);
+  padding: 6px 12px; border-radius: 3px; font-family: var(--font-mono);
+  font-size: 16px; color: var(--neon-cyan); text-transform: uppercase;
+}
+.hands-wrap { display: flex; gap: 24px; align-items: flex-end; justify-content: center; }
+.hand-svg { width: 130px; height: auto; }
+.hand-svg .palm { fill: #1a1a3a; }
+.hand-svg .finger { fill: #1a1a3a; stroke: var(--text-dim); stroke-width: 1; transition: all 0.3s; }
+.hand-svg .finger.active { stroke-width: 2; filter: drop-shadow(0 0 6px var(--neon-cyan)); }
+.hand-svg .finger.thumb { }
+.hand-svg.dim { opacity: 0.25; }
+.brief-instructions { font-size: 11px; color: var(--text-mid); letter-spacing: 2px; line-height: 1.8; text-align: center; }
+.drill-progress { font-size: 11px; letter-spacing: 2px; color: var(--neon-cyan); }
+
+/* ── SCREEN: DRILL / BOSS ── */
+#screen-drill, #screen-boss { justify-content: flex-start; padding-top: 30px; }
+.drill-wrap { width: min(820px, 100%); display: flex; flex-direction: column; gap: 18px; }
+.drill-stats-bar {
+  display: flex; gap: 24px; align-items: center; padding: 12px 24px;
+  background: var(--bg-panel); border: var(--panel-border); border-radius: 4px;
+}
+.drill-combo { font-size: 22px; font-weight: 700; }
+.drill-points { font-size: 14px; color: var(--text-mid); }
+.drill-text-box {
+  background: var(--bg-panel); border: var(--panel-border);
+  border-radius: 4px; padding: 28px 32px; min-height: 80px;
+  font-family: var(--font-mono); font-size: 28px; line-height: 1.6;
+  letter-spacing: 3px; text-align: center; word-break: break-all;
+}
+.drill-lower { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: center; }
+.drill-hands { display: flex; gap: 12px; justify-content: center; align-items: flex-end; }
+.drill-hands .hand-svg { width: 100px; }
+.drill-keyboard { }
+
+.boss-header {
+  text-align: center; font-size: 22px; font-weight: 900;
+  letter-spacing: 6px; color: var(--error-red);
+  text-shadow: 0 0 10px var(--error-red), 0 0 20px var(--error-red);
+}
+.boss-zone-name {
+  font-size: 18px; letter-spacing: 4px; color: var(--text-primary);
+  text-align: center;
+}
+.boss-zone-name.glitch { animation: glitch 0.3s steps(2) infinite; }
+.boss-timer-display {
+  font-size: 40px; font-weight: 900; color: var(--error-red);
+  text-shadow: 0 0 10px var(--error-red); text-align: center;
+}
+
+/* ── SCREEN: ZONE RESULTS ── */
+.zone-results-wrap { width: min(500px, 100%); display: flex; flex-direction: column; gap: 24px; align-items: center; }
+.stars-row { display: flex; gap: 12px; justify-content: center; }
+.star {
+  font-size: 40px; color: var(--text-dim);
+  transition: color 0.3s, text-shadow 0.3s, transform 0.3s;
+}
+.star.lit { color: var(--neon-yellow); text-shadow: 0 0 10px var(--neon-yellow); transform: scale(1.2); }
+.zone-result-stats { display: flex; gap: 32px; }
+.zone-result-stat { text-align: center; }
+.zone-result-stat .value { font-size: 32px; color: var(--neon-cyan); }
+.zone-results-msg { font-size: 13px; letter-spacing: 2px; color: var(--text-mid); text-align: center; line-height: 1.8; }
+.zone-results-msg.conquered { color: var(--neon-green); }
+
+/* ── SCREEN: HIGH SCORES ── */
+.scores-wrap { width: min(780px, 100%); display: flex; flex-direction: column; gap: 20px; }
+.scores-filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.scores-table-wrap {
+  background: var(--bg-panel); border: var(--panel-border);
+  border-radius: 4px; overflow: hidden;
+}
+.scores-table { width: 100%; border-collapse: collapse; }
+.scores-table th {
+  font-size: 9px; letter-spacing: 3px; color: var(--neon-cyan);
+  padding: 12px 16px; text-align: left;
+  border-bottom: 1px solid var(--text-dim); background: var(--bg-panel2);
+}
+.scores-table td { padding: 10px 16px; font-family: var(--font-mono); font-size: 14px; }
+.scores-table tr:not(:last-child) td { border-bottom: 1px solid #1a1a2e; }
+.scores-table tr:hover td { background: #00ffff08; }
+.rank-gold { color: var(--neon-yellow); }
+.rank-silver { color: #aaaacc; }
+.rank-bronze { color: #cc8844; }
+.no-scores { text-align: center; padding: 40px; color: var(--text-dim); font-size: 12px; letter-spacing: 2px; }
+
+/* ── VIRTUAL KEYBOARD ── */
+.vkeyboard { display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.vkey-row { display: flex; gap: 4px; }
+.vkey {
+  min-width: 32px; height: 32px; border-radius: 3px; display: flex;
+  align-items: center; justify-content: center;
+  font-family: var(--font-mono); font-size: 12px;
+  background: #0d0d22; border: 1px solid var(--text-dim);
+  color: var(--text-dim); transition: all 0.1s; position: relative;
+}
+.vkey[data-zone="LI"] { border-color: #00ffff44; color: #00ffff88; }
+.vkey[data-zone="RI"] { border-color: #00ff8844; color: #00ff8888; }
+.vkey[data-zone="LM"] { border-color: #4488ff44; color: #4488ff88; }
+.vkey[data-zone="RM"] { border-color: #ffaa0044; color: #ffaa0088; }
+.vkey[data-zone="TH"] { border-color: #ffffff33; color: #ffffff66; }
+.vkey[data-zone="LR"] { border-color: #aa44ff44; color: #aa44ff88; }
+.vkey[data-zone="RR"] { border-color: #ff880044; color: #ff880088; }
+.vkey[data-zone="LP"] { border-color: #ff44aa44; color: #ff44aa88; }
+.vkey[data-zone="RP"] { border-color: #ff444444; color: #ff444488; }
+.vkey.key--expected {
+  background: #ffffff22; border-color: #fff; color: #fff;
+  box-shadow: 0 0 8px #fff; transform: scale(1.1);
+}
+.vkey.key--correct { animation: keyCorrect 0.2s ease-out; }
+.vkey.key--error { animation: keyShake 0.3s ease-out; border-color: var(--error-red) !important; color: var(--error-red) !important; }
+.vkey-space { min-width: 180px; }
+
+/* ── PARTICLES ── */
+.spark {
+  position: fixed; pointer-events: none; z-index: 9500;
+  width: 4px; height: 4px; border-radius: 50%;
+  background: var(--neon-cyan);
+  box-shadow: 0 0 4px var(--neon-cyan);
+}
+
+/* ── ANIMATIONS ── */
+@keyframes flicker {
+  0%, 100% { opacity: 1; }
+  92% { opacity: 1; }
+  93% { opacity: 0.6; }
+  94% { opacity: 1; }
+  96% { opacity: 0.8; }
+  97% { opacity: 1; }
+}
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+@keyframes flashAnim {
+  0% { opacity: 0.25; }
+  100% { opacity: 0; }
+}
+@keyframes comboRise {
+  0% { opacity: 1; transform: translateX(-50%) translateY(0); }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-80px); }
+}
+@keyframes keyCorrect {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.2); box-shadow: 0 0 10px var(--neon-cyan); }
+  100% { transform: scale(1); }
+}
+@keyframes keyShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  40% { transform: translateX(4px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+@keyframes glitch {
+  0% { clip-path: inset(0 0 80% 0); transform: translateX(-4px); }
+  25% { clip-path: inset(40% 0 40% 0); transform: translateX(4px); }
+  50% { clip-path: inset(80% 0 0 0); transform: translateX(-2px); }
+  75% { clip-path: inset(20% 0 60% 0); transform: translateX(2px); }
+  100% { clip-path: inset(0 0 80% 0); transform: translateX(-4px); }
+}
+@keyframes sparkAnim {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(var(--tx), var(--ty)) scale(0); }
+}
+@keyframes starPop {
+  0% { transform: scale(0) rotate(-20deg); opacity: 0; }
+  60% { transform: scale(1.3) rotate(5deg); opacity: 1; }
+  100% { transform: scale(1.2) rotate(0deg); opacity: 1; }
+}
+@keyframes nodeUnlock {
+  0% { r: 12; opacity: 0.3; }
+  50% { r: 18; opacity: 1; }
+  100% { r: 14; opacity: 1; }
+}
+@keyframes nodePulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+</style>
+</head>
+<body>
+
+<canvas id="matrix-canvas"></canvas>
+<div id="screen-flash"></div>
+<div id="achievement-toast">
+  <div class="toast-title">ACHIEVEMENT UNLOCKED</div>
+  <div class="toast-name" id="toast-name"></div>
+</div>
+<div id="combo-flash"></div>
+
+<!-- SCREEN: BOOT -->
+<div id="screen-boot" class="screen active">
+  <div class="boot-content">
+    <h1 class="neon-title boot-title">TYPEHACK</h1>
+    <p class="boot-subtitle">NEURAL TYPING INTERFACE v1.0</p>
+    <div class="panel boot-form">
+      <div class="label">AGENT DESIGNATION</div>
+      <input id="player-name-input" class="boot-input" type="text" placeholder="ENTER NAME..." maxlength="20" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+      <button class="btn btn-large" id="boot-btn">JACK IN</button>
+    </div>
+  </div>
+</div>
+
+<!-- SCREEN: HUB -->
+<div id="screen-hub" class="screen">
+  <div class="hub-wrap">
+    <div class="panel">
+      <div class="hub-header">
+        <div>
+          <div class="label">AGENT</div>
+          <div class="hub-player" id="hub-player-name">---</div>
+        </div>
+        <div style="text-align:right">
+          <div class="label">STREAK</div>
+          <div class="hub-streak" id="hub-streak">0 DAYS</div>
+        </div>
+      </div>
+      <div style="height:16px"></div>
+      <div class="hub-level-row">
+        <div class="hub-level-badge" id="hub-level">LVL 1</div>
+        <div class="xp-bar-wrap">
+          <div class="xp-bar-bg"><div class="xp-bar-fill" id="xp-fill" style="width:0%"></div></div>
+          <div class="xp-label" id="hub-xp">0 XP</div>
+        </div>
+      </div>
+      <div style="height:24px"></div>
+      <div class="hub-nav">
+        <button class="btn hub-btn" id="hub-race-btn">⚡ RACE MODE</button>
+        <button class="btn btn-magenta hub-btn" id="hub-trainer-btn">◈ ZONE WARS</button>
+        <button class="btn hub-btn" id="hub-scores-btn">◉ HIGH SCORES</button>
+      </div>
+    </div>
+    <div class="panel panel-sm" id="hub-achievements-panel">
+      <div class="label">ACHIEVEMENTS</div>
+      <div class="hub-achievements" id="hub-achievements"></div>
+    </div>
+  </div>
+</div>
+
+<!-- SCREEN: RACE SELECT -->
+<div id="screen-race-select" class="screen">
+  <div class="race-select-wrap">
+    <div class="panel">
+      <div class="panel-title">◈ RACE MODE — CONFIGURE</div>
+      <div class="label" style="margin-bottom:10px">DIFFICULTY</div>
+      <div class="option-row" id="diff-opts">
+        <button class="btn selected" data-diff="easy">EASY</button>
+        <button class="btn" data-diff="medium">MEDIUM</button>
+        <button class="btn" data-diff="hard">HARD</button>
+      </div>
+      <div style="height:20px"></div>
+      <div class="label" style="margin-bottom:10px">DURATION</div>
+      <div class="option-row" id="dur-opts">
+        <button class="btn" data-dur="30">30s</button>
+        <button class="btn selected" data-dur="60">60s</button>
+        <button class="btn" data-dur="120">120s</button>
+      </div>
+      <div style="height:28px"></div>
+      <div style="display:flex;gap:12px">
+        <button class="btn btn-sm" id="race-select-back">← BACK</button>
+        <button class="btn btn-large btn-green" id="race-start-btn">START RACE</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SCREEN: RACE ACTIVE -->
+<div id="screen-race" class="screen">
+  <div class="race-wrap">
+    <div class="race-stats-bar">
+      <div class="race-stat"><div class="race-stat-value" id="race-wpm">0</div><div class="race-stat-label">WPM</div></div>
+      <div class="race-stat"><div class="race-stat-value" id="race-acc">100%</div><div class="race-stat-label">ACC</div></div>
+      <div class="race-stat"><div class="race-stat-value" id="race-errors">0</div><div class="race-stat-label">ERRORS</div></div>
+      <div class="race-timer" id="race-time">60</div>
+    </div>
+    <div class="race-text-box" id="race-text"></div>
+    <div class="race-hint">type the highlighted text — backspace to correct</div>
+  </div>
+</div>
+
+<!-- SCREEN: RACE RESULTS -->
+<div id="screen-race-results" class="screen">
+  <div class="results-wrap">
+    <div style="text-align:center">
+      <div class="panel-title" style="font-size:13px;letter-spacing:5px">RACE COMPLETE</div>
+      <div id="new-high-score-msg" class="new-high-score" style="display:none">★ NEW HIGH SCORE ★</div>
+    </div>
+    <div class="results-stats">
+      <div class="result-stat"><div class="label">WPM</div><div class="value" id="res-wpm">0</div></div>
+      <div class="result-stat"><div class="label">ACCURACY</div><div class="value" id="res-acc">0%</div></div>
+      <div class="result-stat"><div class="label">ERRORS</div><div class="value" id="res-errors">0</div></div>
+      <div class="result-stat"><div class="label">WORDS</div><div class="value" id="res-words">0</div></div>
+    </div>
+    <div class="results-xp" id="res-xp">+0 XP</div>
+    <div class="results-btns">
+      <button class="btn btn-sm" id="res-hub-btn">← HUB</button>
+      <button class="btn btn-green" id="res-again-btn">RACE AGAIN</button>
+    </div>
+  </div>
+</div>
+
+<!-- SCREEN: GALAXY MAP -->
+<div id="screen-galaxy" class="screen">
+  <div class="galaxy-wrap">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div>
+        <div class="neon-title-magenta" style="font-size:20px;letter-spacing:6px">ZONE WARS</div>
+        <div class="label" style="margin-top:4px">SELECT A DISTRICT TO HACK</div>
+      </div>
+      <button class="btn btn-sm" id="galaxy-back-btn">← HUB</button>
+    </div>
+    <div class="galaxy-svg-wrap">
+      <svg id="galaxy-svg" viewBox="0 0 700 360" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <filter id="node-glow" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="3" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+        <!-- Lines and nodes rendered by JS -->
+      </svg>
+    </div>
+    <div class="galaxy-tier-info" id="galaxy-tier-info"></div>
+  </div>
+</div>
+
+<!-- SCREEN: ZONE BRIEFING -->
+<div id="screen-zone-brief" class="screen">
+  <div class="brief-wrap">
+    <div class="brief-header">
+      <div class="label">DISTRICT</div>
+      <div class="brief-district" id="brief-district">---</div>
+      <div class="brief-finger" id="brief-finger">---</div>
+      <div class="brief-keys" id="brief-keys"></div>
+    </div>
+    <div class="panel" style="width:100%">
+      <div class="label" style="text-align:center;margin-bottom:16px">FINGER ASSIGNMENT</div>
+      <div class="hands-wrap" id="brief-hands"></div>
+    </div>
+    <div class="brief-instructions" id="brief-instructions"></div>
+    <div class="drill-progress" id="brief-progress"></div>
+    <div style="display:flex;gap:12px">
+      <button class="btn btn-sm" id="brief-back-btn">← GALAXY</button>
+      <button class="btn btn-large btn-magenta" id="brief-start-btn">INITIATE HACK</button>
+    </div>
+  </div>
+</div>
+
+<!-- SCREEN: DRILL ACTIVE -->
+<div id="screen-drill" class="screen">
+  <div class="drill-wrap">
+    <div class="drill-stats-bar">
+      <div>
+        <div class="label">DISTRICT</div>
+        <div style="font-size:13px;letter-spacing:2px;color:var(--neon-cyan)" id="drill-district">---</div>
+      </div>
+      <div style="margin-left:auto;display:flex;gap:24px;align-items:center">
+        <div>
+          <div class="label">COMBO</div>
+          <div class="drill-combo" id="drill-combo" style="color:var(--neon-cyan)">×0</div>
+        </div>
+        <div>
+          <div class="label">POINTS</div>
+          <div class="drill-points" id="drill-points">0</div>
+        </div>
+        <div>
+          <div class="label">ROUND</div>
+          <div style="font-size:16px;color:var(--text-mid)" id="drill-round">1/3</div>
+        </div>
+      </div>
+    </div>
+    <div class="drill-text-box" id="drill-text"></div>
+    <div class="drill-lower">
+      <div class="drill-hands" id="drill-hands"></div>
+      <div class="drill-keyboard" id="drill-keyboard"></div>
+    </div>
+  </div>
+</div>
+
+<!-- SCREEN: BOSS FIGHT -->
+<div id="screen-boss" class="screen">
+  <div class="drill-wrap">
+    <div class="drill-stats-bar">
+      <div>
+        <div class="boss-header">BOSS FIGHT</div>
+        <div class="boss-zone-name" id="boss-zone-name">---</div>
+      </div>
+      <div style="margin-left:auto;display:flex;gap:24px;align-items:center">
+        <div>
+          <div class="label">COMBO</div>
+          <div class="drill-combo" id="boss-combo" style="color:var(--error-red)">×0</div>
+        </div>
+        <div>
+          <div class="label">TIME</div>
+          <div class="boss-timer-display" id="boss-timer">30</div>
+        </div>
+      </div>
+    </div>
+    <div class="drill-text-box" id="boss-text"></div>
+    <div style="text-align:center">
+      <div class="drill-keyboard" id="boss-keyboard" style="display:inline-block"></div>
+    </div>
+  </div>
+</div>
+
+<!-- SCREEN: ZONE RESULTS -->
+<div id="screen-zone-results" class="screen">
+  <div class="zone-results-wrap">
+    <div style="text-align:center">
+      <div class="panel-title" style="font-size:13px;letter-spacing:5px" id="zone-res-type">DRILL COMPLETE</div>
+      <div class="neon-title-magenta" style="font-size:18px;letter-spacing:4px;margin-top:8px" id="zone-res-district">---</div>
+    </div>
+    <div class="stars-row" id="zone-res-stars">
+      <span class="star" id="star-1">★</span>
+      <span class="star" id="star-2">★</span>
+      <span class="star" id="star-3">★</span>
+    </div>
+    <div class="zone-result-stats">
+      <div class="zone-result-stat"><div class="label">WPM</div><div class="value" id="zone-res-wpm">0</div></div>
+      <div class="zone-result-stat"><div class="label">ACCURACY</div><div class="value" id="zone-res-acc">0%</div></div>
+      <div class="zone-result-stat"><div class="label">MAX COMBO</div><div class="value" id="zone-res-combo">0</div></div>
+    </div>
+    <div class="zone-results-msg" id="zone-res-msg"></div>
+    <div style="display:flex;gap:12px">
+      <button class="btn" id="zone-res-continue-btn">CONTINUE</button>
+    </div>
+  </div>
+</div>
+
+<!-- SCREEN: BOSS FAIL -->
+<div id="screen-boss-fail" class="screen">
+  <div class="zone-results-wrap">
+    <div style="text-align:center">
+      <div class="panel-title" style="font-size:13px;letter-spacing:5px;color:var(--error-red)">MISSION FAILED</div>
+      <div style="font-size:18px;letter-spacing:4px;margin-top:8px;font-weight:700" id="boss-fail-district">---</div>
+    </div>
+    <div class="zone-results-msg" id="boss-fail-msg" style="color:var(--error-red);margin:16px 0"></div>
+    <div class="zone-result-stats">
+      <div class="zone-result-stat"><div class="label">WPM</div><div class="value" id="boss-fail-wpm">0</div></div>
+      <div class="zone-result-stat"><div class="label">ACCURACY</div><div class="value" id="boss-fail-acc">0%</div></div>
+    </div>
+    <div style="display:flex;gap:12px;margin-top:24px">
+      <button class="btn btn-sm" id="boss-fail-galaxy-btn">← GALAXY</button>
+      <button class="btn btn-large btn-red" id="boss-fail-retry-btn">RETRY BOSS</button>
+    </div>
+  </div>
+</div>
+
+<!-- SCREEN: HIGH SCORES -->
+<div id="screen-scores" class="screen">
+  <div class="scores-wrap">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div class="neon-title" style="font-size:20px">HIGH SCORES</div>
+      <button class="btn btn-sm" id="scores-back-btn">← HUB</button>
+    </div>
+    <div class="scores-filters">
+      <button class="btn btn-sm selected" data-filter="all" id="scores-filter-all">ALL</button>
+      <button class="btn btn-sm" data-filter="easy">EASY</button>
+      <button class="btn btn-sm" data-filter="medium">MEDIUM</button>
+      <button class="btn btn-sm" data-filter="hard">HARD</button>
+      <span style="width:8px;display:inline-block"></span>
+      <button class="btn btn-sm" data-filter="30">30s</button>
+      <button class="btn btn-sm" data-filter="60">60s</button>
+      <button class="btn btn-sm" data-filter="120">120s</button>
+    </div>
+    <div class="scores-table-wrap">
+      <table class="scores-table">
+        <thead>
+          <tr>
+            <th>#</th><th>WPM</th><th>ACCURACY</th><th>DIFFICULTY</th><th>DURATION</th><th>DATE</th>
+          </tr>
+        </thead>
+        <tbody id="scores-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+// ═══════════════════════════════════════════════════════
+// SECTION 1: CONSTANTS & DATA
+// ═══════════════════════════════════════════════════════
+
+const ZONE_DEFINITIONS = {
+  LI: { finger: 'Left Index',   keys: ['r','f','v','t','g','b'], district: 'NEXUS BRIDGE',     tier: 0, color: '#00ffff' },
+  RI: { finger: 'Right Index',  keys: ['y','h','n','u','j','m'], district: 'MIRROR NEXUS',     tier: 0, color: '#00ff88' },
+  LM: { finger: 'Left Middle',  keys: ['e','d','c'],             district: 'DATA CORE',        tier: 1, color: '#4488ff' },
+  RM: { finger: 'Right Middle', keys: ['i','k',','],             district: 'REFRACTION TOWER', tier: 1, color: '#ffaa00' },
+  TH: { finger: 'Both Thumbs',  keys: [' '],                     district: 'THE DIVIDE',       tier: 1, color: '#ffffff' },
+  LR: { finger: 'Left Ring',    keys: ['w','s','x'],             district: 'SIGNAL YARD',      tier: 2, color: '#aa44ff' },
+  RR: { finger: 'Right Ring',   keys: ['o','l','.'],             district: 'LASER GATE',       tier: 2, color: '#ff8800' },
+  LP: { finger: 'Left Pinky',   keys: ['q','a','z'],             district: 'THE OUTER WALL',   tier: 3, color: '#ff44aa' },
+  RP: { finger: 'Right Pinky',  keys: ['p',';','/'],             district: 'OUTER WALL EAST',  tier: 3, color: '#ff4444' },
+};
+
+// Key → zone lookup
+const KEY_ZONE_MAP = {};
+for (const [zid, zdef] of Object.entries(ZONE_DEFINITIONS)) {
+  for (const k of zdef.keys) KEY_ZONE_MAP[k] = zid;
+}
+
+const GALAXY_POSITIONS = {
+  LP: [60, 90], LR: [120, 140], LM: [185, 168],
+  LI: [255, 155], TH: [350, 295],
+  RI: [445, 155], RM: [515, 168], RR: [580, 140], RP: [640, 90],
+};
+
+const GALAXY_CONNECTIONS = [
+  ['LP','LR'],['LR','LM'],['LM','LI'],['LI','TH'],
+  ['TH','RI'],['RI','RM'],['RM','RR'],['RR','RP'],['LI','RI'],
+];
+
+// Frequency-weighted drill chars per zone
+const DRILL_WEIGHTS = {
+  LI: ['r','r','r','t','t','t','f','f','g','g','b','v','r','t','f','r'],
+  RI: ['h','h','n','n','u','u','y','y','j','m','h','n','u','h','y','n'],
+  LM: ['e','e','e','d','d','c','e','d','e','c','e','d','e','e','d','c'],
+  RM: ['i','i','i','k','k',',','i','k','i','i','k',',','i','k','i','i'],
+  TH: [' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' '],
+  LR: ['s','s','s','w','w','x','s','w','s','s','w','x','s','w','s','w'],
+  RR: ['o','o','o','l','l','.','o','l','o','o','l','.','o','l','o','l'],
+  LP: ['a','a','a','q','z','a','a','q','a','a','z','a','q','a','a','a'],
+  RP: ['p','p',';','p','p','/','p',';','p','p','p','/','p',';','p','p'],
+};
+
+const WORD_LISTS = {
+  easy: ['the','and','for','are','but','not','you','all','can','her','was','one','our','out','day','get','has','him','his','how','its','let','man','new','now','old','see','two','way','who','boy','did','use','she','say','may','set','put','end','try','ask','few','big','add','run','got','ago','far','own','off','air','yet','too','why','yes','eat','fly','dog','cat','sit','red','hot','top','cup','box','fix','mix','cut','win','key','low','art','age','hit','bad','fun','buy','pay','law','ice','oil','sun','bed','bit','cry','die','dry','due','ear','eye'],
+  medium: ['about','after','again','below','could','every','first','found','great','group','house','large','learn','never','other','place','plant','point','right','small','sound','spell','still','study','their','there','these','thing','think','three','water','where','which','world','would','write','above','among','bring','carry','cover','early','field','given','going','hands','heart','human','known','leave','light','might','night','north','often','power','ready','round','space','stand','state','story','table','taken','those','voice','while','white','whole','young','along','build','close','doing','doors','front','means','money','music','needs','order','parts','peace','plans','plays','press','price','reach','roads','rooms','rules','share','shows','skill','smile','steps','takes','tasks'],
+  hard: ['function','interface','variable','implement','structure','algorithm','necessary','different','important','beautiful','wonderful','everything','something','question','understand','accomplish','demonstrate','furthermore','immediately','independent','information','intelligence','particularly','performance','perspective','professional','programming','recognition','relationship','responsibility','specifically','successfully','approximately','consequently','extraordinary','infrastructure','investigation','neighborhood','nevertheless','opportunities','philosophical','recommendation','sophisticated','accomplishment','characteristic','comprehensive','communication','concentration','configuration','consideration','contribution','determination','documentation','establishment','functionality','implementation'],
+};
+
+const ACHIEVEMENT_DEFS = [
+  { id: 'home_row_hero', name: 'Home Row Hero', desc: 'Conquer both Tier 0 zones' },
+  { id: 'full_grid',     name: 'Full Grid',     desc: 'All zones 3-starred' },
+  { id: 'speed_demon',   name: 'Speed Demon',   desc: 'Hit 80+ WPM in a race' },
+  { id: 'accuracy_ace',  name: 'Accuracy Ace',  desc: '98%+ accuracy in a race' },
+  { id: 'week_streak',   name: 'Week Streak',   desc: '7-day practice streak' },
+];
+
+// ═══════════════════════════════════════════════════════
+// SECTION 2: STORE
+// ═══════════════════════════════════════════════════════
+
+const Store = {
+  KEY: 'typingTutor_v1',
+  data: null,
+
+  defaultData() {
+    const zones = {};
+    for (const id of Object.keys(ZONE_DEFINITIONS)) {
+      zones[id] = { unlocked: ZONE_DEFINITIONS[id].tier === 0, drillsCompleted: 0, stars: 0, bestAccuracy: 0, bestWPM: 0 };
+    }
+    const achievements = {};
+    for (const a of ACHIEVEMENT_DEFS) achievements[a.id] = { unlocked: false, unlockedAt: null };
+    return { playerName: '', totalXP: 0, level: 1, lastPracticeDate: null, currentStreak: 0, longestStreak: 0, zones, raceScores: [], achievements };
+  },
+
+  load() {
+    try {
+      const raw = localStorage.getItem(this.KEY);
+      if (raw) {
+        const saved = JSON.parse(raw);
+        // Merge with defaults to handle missing keys
+        const def = this.defaultData();
+        this.data = Object.assign({}, def, saved);
+        this.data.zones = Object.assign({}, def.zones, saved.zones || {});
+        this.data.achievements = Object.assign({}, def.achievements, saved.achievements || {});
+      } else {
+        this.data = this.defaultData();
+      }
+    } catch(e) {
+      this.data = this.defaultData();
+    }
+  },
+
+  save() { localStorage.setItem(this.KEY, JSON.stringify(this.data)); },
+
+  getLevel() {
+    return Math.floor(Math.sqrt(this.data.totalXP / 100)) + 1;
+  },
+
+  getXPForLevel(lvl) { return Math.pow(lvl - 1, 2) * 100; },
+
+  awardXP(amount) {
+    this.data.totalXP += amount;
+    this.data.level = this.getLevel();
+    this.save();
+  },
+
+  addRaceScore(score) {
+    this.data.raceScores.unshift(score);
+    if (this.data.raceScores.length > 50) this.data.raceScores = this.data.raceScores.slice(0, 50);
+    this.save();
+  },
+
+  updateZone(id, partial) {
+    this.data.zones[id] = Object.assign({}, this.data.zones[id], partial);
+    this.save();
+  },
+
+  updateStreak() {
+    const today = new Date().toISOString().slice(0, 10);
+    const last = this.data.lastPracticeDate;
+    if (last === today) return;
+    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    if (last === yesterday) {
+      this.data.currentStreak++;
+    } else if (last !== today) {
+      this.data.currentStreak = 1;
+    }
+    this.data.longestStreak = Math.max(this.data.longestStreak, this.data.currentStreak);
+    this.data.lastPracticeDate = today;
+    this.save();
+  },
+
+  checkTierUnlocks() {
+    const maxTier = 3;
+    let anyUnlocked = false;
+    for (let tier = 1; tier <= maxTier; tier++) {
+      const prevZones = Object.keys(ZONE_DEFINITIONS).filter(id => ZONE_DEFINITIONS[id].tier === tier - 1);
+      if (prevZones.every(id => this.data.zones[id].stars >= 1)) {
+        Object.keys(ZONE_DEFINITIONS).filter(id => ZONE_DEFINITIONS[id].tier === tier).forEach(id => {
+          if (!this.data.zones[id].unlocked) { this.data.zones[id].unlocked = true; anyUnlocked = true; }
+        });
+      }
+    }
+    if (anyUnlocked) this.save();
+    return anyUnlocked;
+  },
+};
+
+// ═══════════════════════════════════════════════════════
+// SECTION 3: ROUTER
+// ═══════════════════════════════════════════════════════
+
+const Router = {
+  current: 'screen-boot',
+  history: [],
+  params: {},
+
+  go(screenId, params = {}) {
+    const prev = this.current;
+    const prevEl = document.getElementById(prev);
+    if (prevEl) {
+      prevEl.classList.remove('active');
+      this.history.push(prev);
+    }
+    this.current = screenId;
+    this.params = params;
+    setTimeout(() => {
+      const el = document.getElementById(screenId);
+      if (el) {
+        el.classList.add('active');
+        if (Screens[screenId]) Screens[screenId](params);
+      }
+    }, 80);
+  },
+
+  back() {
+    if (this.history.length > 0) this.go(this.history.pop());
+  },
+};
+
+// ═══════════════════════════════════════════════════════
+// SECTION 4: WORD GENERATOR
+// ═══════════════════════════════════════════════════════
+
+const WordGenerator = {
+  generate(difficulty, count) {
+    const list = WORD_LISTS[difficulty] || WORD_LISTS.medium;
+    const words = [];
+    for (let i = 0; i < count; i++) words.push(list[Math.floor(Math.random() * list.length)]);
+    return words;
+  },
+};
+
+// ═══════════════════════════════════════════════════════
+// SECTION 5: DRILL GENERATOR
+// ═══════════════════════════════════════════════════════
+
+const DrillGenerator = {
+  generate(zoneId, length) {
+    if (zoneId === 'TH') return this.generateThumb(length);
+    const weights = DRILL_WEIGHTS[zoneId] || ZONE_DEFINITIONS[zoneId].keys;
+    const result = [];
+    for (let i = 0; i < length; i++) {
+      let pick;
+      let attempts = 0;
+      do {
+        pick = weights[Math.floor(Math.random() * weights.length)];
+        attempts++;
+      } while (attempts < 10 && result.length >= 3 &&
+               result[result.length-1] === pick &&
+               result[result.length-2] === pick &&
+               result[result.length-3] === pick);
+      result.push(pick);
+    }
+    return result;
+  },
+
+  generateThumb(length) {
+    const pool = [...ZONE_DEFINITIONS.LI.keys, ...ZONE_DEFINITIONS.RI.keys].filter(k => k.match(/[a-z]/));
+    const result = [];
+    while (result.length < length) {
+      const wlen = Math.random() < 0.5 ? 2 : 3;
+      for (let i = 0; i < wlen && result.length < length; i++) {
+        let pick;
+        let attempts = 0;
+        do {
+          pick = pool[Math.floor(Math.random() * pool.length)];
+          attempts++;
+        } while (attempts < 10 && result.length >= 3 &&
+                 result[result.length-1] === pick &&
+                 result[result.length-2] === pick &&
+                 result[result.length-3] === pick);
+        result.push(pick);
+      }
+      if (result.length < length) result.push(' ');
+    }
+    return result;
+  },
+};
+
+// ═══════════════════════════════════════════════════════
+// SECTION 6: RACE ENGINE
+// ═══════════════════════════════════════════════════════
+
+const RaceEngine = {
+  text: '', index: 0, errors: 0, correctChars: 0,
+  startTime: null, timer: null, duration: 60, timeLeft: 60,
+  difficulty: 'medium',
+
+  start(difficulty, duration) {
+    this.difficulty = difficulty;
+    this.duration = duration;
+    this.timeLeft = duration;
+    this.index = 0; this.errors = 0; this.correctChars = 0;
+    this.startTime = null;
+    if (this.timer) { clearInterval(this.timer); this.timer = null; }
+
+    const words = WordGenerator.generate(difficulty, 80);
+    this.text = words.join(' ');
+    this.renderText();
+  },
+
+  startTimer() {
+    if (this.timer) return;
+    this.startTime = Date.now();
+    this.timer = setInterval(() => {
+      const elapsed = (Date.now() - this.startTime) / 1000;
+      this.timeLeft = Math.max(0, this.duration - elapsed);
+      this.updateDisplay();
+      if (this.timeLeft <= 0) this.finish();
+    }, 100);
+  },
+
+  handleKey(key) {
+    if (this.timeLeft <= 0) return;
+    if (!this.startTime && key.length === 1) this.startTimer();
+    if (this.index >= this.text.length) return;
+
+    if (key === 'Backspace') {
+      if (this.index > 0) {
+        this.index--;
+        const span = document.querySelector(`[data-ci="${this.index}"]`);
+        if (span) {
+          if (span.classList.contains('char-correct')) this.correctChars = Math.max(0, this.correctChars - 1);
+          span.className = 'char char-pending';
+        }
+        this.updateActive();
+      }
+      return;
+    }
+    if (key.length !== 1) return;
+
+    const expected = this.text[this.index];
+    const span = document.querySelector(`[data-ci="${this.index}"]`);
+    if (!span) return;
+
+    if (key === expected) {
+      span.className = 'char char-correct';
+      this.correctChars++;
+    } else {
+      span.className = 'char char-wrong';
+      this.errors++;
+      UIEffects.screenFlash();
+    }
+    this.index++;
+    this.updateActive();
+    this.updateDisplay();
+
+    if (this.index >= this.text.length) this.finish();
+  },
+
+  updateActive() {
+    document.querySelectorAll('.char-active').forEach(s => s.classList.remove('char-active'));
+    const a = document.querySelector(`[data-ci="${this.index}"]`);
+    if (a) { a.classList.add('char-active'); a.scrollIntoView({ block: 'nearest' }); }
+  },
+
+  getWPM() {
+    if (!this.startTime) return 0;
+    const elapsed = (Date.now() - this.startTime) / 60000;
+    if (elapsed < 0.01) return 0;
+    return Math.round((this.correctChars / 5) / elapsed);
+  },
+
+  getAccuracy() {
+    const total = this.correctChars + this.errors;
+    return total === 0 ? 100 : Math.round((this.correctChars / total) * 100);
+  },
+
+  updateDisplay() {
+    const w = document.getElementById('race-wpm');
+    const a = document.getElementById('race-acc');
+    const t = document.getElementById('race-time');
+    const e = document.getElementById('race-errors');
+    if (w) w.textContent = this.getWPM();
+    if (a) a.textContent = this.getAccuracy() + '%';
+    if (t) t.textContent = Math.ceil(this.timeLeft);
+    if (e) e.textContent = this.errors;
+  },
+
+  finish() {
+    if (this.timer) { clearInterval(this.timer); this.timer = null; }
+    const stats = { wpm: this.getWPM(), accuracy: this.getAccuracy(), errors: this.errors, difficulty: this.difficulty, duration: this.duration, words: Math.floor(this.correctChars / 5) };
+    document.dispatchEvent(new CustomEvent('race:complete', { detail: stats }));
+  },
+
+  stop() { if (this.timer) { clearInterval(this.timer); this.timer = null; } },
+
+  renderText() {
+    const container = document.getElementById('race-text');
+    if (!container) return;
+    container.innerHTML = this.text.split('').map((ch, i) =>
+      `<span class="char char-pending${i === 0 ? ' char-active' : ''}" data-ci="${i}">${ch === ' ' ? '&nbsp;' : ch}</span>`
+    ).join('');
+  },
+};
+
+// ═══════════════════════════════════════════════════════
+// SECTION 7: DRILL ENGINE
+// ═══════════════════════════════════════════════════════
+
+const DrillEngine = {
+  sequence: [], index: 0, errors: 0, combo: 0, maxCombo: 0, points: 0,
+  startTime: null, timer: null, timeLeft: 30,
+  zoneId: null, isBoss: false, round: 1,
+
+  start(zoneId, isBoss, round) {
+    this.zoneId = zoneId; this.isBoss = isBoss; this.round = round || 1;
+    this.index = 0; this.errors = 0; this.combo = 0; this.maxCombo = 0; this.points = 0;
+    this.startTime = null; this.timeLeft = 30;
+    if (this.timer) { clearInterval(this.timer); this.timer = null; }
+
+    this.sequence = DrillGenerator.generate(zoneId, 50);
+    this.renderSequence();
+    this.updateDisplay();
+
+    if (isBoss) {
+      // Timer starts on first keystroke
+    }
+  },
+
+  startBossTimer() {
+    if (this.timer) return;
+    this.timePenalty = 0;
+    this.startTime = Date.now();
+    this.timer = setInterval(() => {
+      const elapsed = (Date.now() - this.startTime) / 1000;
+      this.timeLeft = Math.max(0, 33 - elapsed - this.timePenalty);
+      const el = document.getElementById('boss-timer');
+      if (el) {
+        el.textContent = Math.ceil(this.timeLeft);
+        if (this.timeLeft <= 10) el.style.color = '#ff0000';
+      }
+      if (this.timeLeft <= 0) this.finish();
+    }, 100);
+  },
+
+  handleKey(key) {
+    if (this.index >= this.sequence.length) return;
+    if (this.isBoss && !this.startTime && (key.length === 1 || key === ' ')) this.startBossTimer();
+    if (key.length !== 1 && key !== ' ') return;
+
+    const expected = this.sequence[this.index];
+    const correct = key === expected;
+
+    // Mark char
+    const charEl = this.isBoss
+      ? document.querySelector(`[data-bi="${this.index}"]`)
+      : document.querySelector(`[data-di="${this.index}"]`);
+
+    if (correct) {
+      if (charEl) charEl.className = 'char char-correct';
+      this.combo++;
+      this.maxCombo = Math.max(this.maxCombo, this.combo);
+      this.points += 10 * Math.max(1, Math.floor(this.combo / 5));
+      if ([5, 10, 20].includes(this.combo)) UIEffects.comboFlash(this.combo);
+      KeyboardRenderer.flashKey(expected, 'correct', this.isBoss);
+      if (!this.isBoss) HandDiagramRenderer.animateFinger(this.zoneId);
+    } else {
+      if (charEl) charEl.className = 'char char-wrong';
+      this.errors++;
+      this.combo = 0;
+      if (this.isBoss && this.startTime) this.timePenalty += 1;
+      UIEffects.screenFlash();
+      KeyboardRenderer.flashKey(expected, 'expected', this.isBoss);
+      if (key.length === 1) KeyboardRenderer.flashKey(key, 'error', this.isBoss);
+    }
+
+    this.index++;
+    this.updateActive();
+    this.updateDisplay();
+
+    if (this.index >= this.sequence.length) this.finish();
+  },
+
+  getWPM() {
+    if (!this.startTime) return 0;
+    const elapsed = (Date.now() - this.startTime) / 60000;
+    if (elapsed < 0.001) return 0;
+    return Math.round(((this.index) / 5) / elapsed);
+  },
+
+  getAccuracy() {
+    const correct = this.index - this.errors;
+    return this.index === 0 ? 100 : Math.round((Math.max(0, correct) / this.index) * 100);
+  },
+
+  updateActive() {
+    const prefix = this.isBoss ? 'data-bi' : 'data-di';
+    document.querySelectorAll('.char-active').forEach(s => s.classList.remove('char-active'));
+    const a = document.querySelector(`[${prefix}="${this.index}"]`);
+    if (a) a.classList.add('char-active');
+  },
+
+  updateDisplay() {
+    if (this.isBoss) {
+      const bc = document.getElementById('boss-combo');
+      if (bc) bc.textContent = '×' + this.combo;
+    } else {
+      const dc = document.getElementById('drill-combo');
+      const dp = document.getElementById('drill-points');
+      if (dc) dc.textContent = '×' + this.combo;
+      if (dp) dp.textContent = this.points;
+    }
+  },
+
+  finish() {
+    if (this.timer) { clearInterval(this.timer); this.timer = null; }
+    const stats = {
+      wpm: this.getWPM(), accuracy: this.getAccuracy(),
+      points: this.points, maxCombo: this.maxCombo,
+      isBoss: this.isBoss, zoneId: this.zoneId, round: this.round,
+      timedOut: this.isBoss && this.timeLeft <= 0,
+    };
+    document.dispatchEvent(new CustomEvent('drill:complete', { detail: stats }));
+  },
+
+  stop() { if (this.timer) { clearInterval(this.timer); this.timer = null; } },
+
+  renderSequence() {
+    const prefix = this.isBoss ? 'bi' : 'di';
+    const containerId = this.isBoss ? 'boss-text' : 'drill-text';
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    container.innerHTML = this.sequence.map((ch, i) =>
+      `<span class="char char-pending${i === 0 ? ' char-active' : ''}" data-${prefix}="${i}">${ch === ' ' ? '<span style="opacity:0.3">·</span>' : ch}</span>`
+    ).join('');
+  },
+};
+
+// ═══════════════════════════════════════════════════════
+// SECTION 8: KEYBOARD RENDERER
+// ═══════════════════════════════════════════════════════
+
+const KEYBOARD_ROWS = [
+  [['q','LP'],['w','LR'],['e','LM'],['r','LI'],['t','LI'],['y','RI'],['u','RI'],['i','RM'],['o','RR'],['p','RP']],
+  [['a','LP'],['s','LR'],['d','LM'],['f','LI'],['g','LI'],['h','RI'],['j','RI'],['k','RM'],['l','RR'],[';','RP']],
+  [['z','LP'],['x','LR'],['c','LM'],['v','LI'],['b','LI'],['n','RI'],['m','RI'],[',','RM'],['.','RR'],['/','RP']],
+];
+
+const KeyboardRenderer = {
+  render(containerId, activeZone) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    let html = '<div class="vkeyboard">';
+    for (const row of KEYBOARD_ROWS) {
+      html += '<div class="vkey-row">';
+      for (const [k, z] of row) {
+        const dim = activeZone && z !== activeZone ? ' style="opacity:0.25"' : '';
+        html += `<div class="vkey" data-key="${k}" data-zone="${z}"${dim}>${k.toUpperCase()}</div>`;
+      }
+      html += '</div>';
+    }
+    // Space bar
+    html += '<div class="vkey-row"><div class="vkey vkey-space" data-key=" " data-zone="TH">SPACE</div></div>';
+    html += '</div>';
+    container.innerHTML = html;
+  },
+
+  flashKey(key, type, isBoss) {
+    const containerId = isBoss ? 'boss-keyboard' : 'drill-keyboard';
+    const el = document.querySelector(`#${containerId} [data-key="${key}"]`);
+    if (!el) return;
+    const cls = type === 'correct' ? 'key--correct' : type === 'error' ? 'key--error' : 'key--expected';
+    el.classList.add(cls);
+    if (type === 'correct') {
+      UIEffects.sparks(el);
+      setTimeout(() => el.classList.remove(cls), 200);
+    } else {
+      setTimeout(() => el.classList.remove(cls), 400);
+    }
+  },
+
+  setExpected(key, isBoss) {
+    const containerId = isBoss ? 'boss-keyboard' : 'drill-keyboard';
+    document.querySelectorAll(`#${containerId} .key--expected`).forEach(e => e.classList.remove('key--expected'));
+    const el = document.querySelector(`#${containerId} [data-key="${key}"]`);
+    if (el) el.classList.add('key--expected');
+  },
+};
+
+// ═══════════════════════════════════════════════════════
+// SECTION 9: HAND DIAGRAM RENDERER
+// ═══════════════════════════════════════════════════════
+
+function buildHandSVG(side) {
+  // side: 'left' or 'right'
+  const isLeft = side === 'left';
+  const svgId = `hand-${side}`;
+
+  // Finger data: [id, zone, x, y, w, h]
+  const fingers = isLeft
+    ? [
+        ['finger-LP','LP',  6, 30, 21, 68],
+        ['finger-LR','LR', 32, 14, 21, 84],
+        ['finger-LM','LM', 58,  6, 21, 92],
+        ['finger-LI','LI', 84, 16, 21, 82],
+      ]
+    : [
+        ['finger-RI','RI', 15, 16, 21, 82],
+        ['finger-RM','RM', 41,  6, 21, 92],
+        ['finger-RR','RR', 67, 14, 21, 84],
+        ['finger-RP','RP', 93, 30, 21, 68],
+      ];
+
+  const thumbLeft  = `<rect id="finger-LT" data-zone="TH" class="finger thumb" x="93" y="86" width="28" height="18" rx="9" transform="rotate(-30 93 95)" style="fill:#1a1a3a;stroke:#404060;stroke-width:1"/>`;
+  const thumbRight = `<rect id="finger-RT" data-zone="TH" class="finger thumb" x="9"  y="86" width="28" height="18" rx="9" transform="rotate(30 37 95)"  style="fill:#1a1a3a;stroke:#404060;stroke-width:1"/>`;
+
+  const palmLeft  = `<rect class="palm" x="6"  y="96" width="100" height="80" rx="12"/>`;
+  const palmRight = `<rect class="palm" x="14" y="96" width="100" height="80" rx="12"/>`;
+
+  const fingersHTML = fingers.map(([id, zone, x, y, w, h]) =>
+    `<rect id="${id}" data-zone="${zone}" class="finger" x="${x}" y="${y}" width="${w}" height="${h}" rx="${Math.floor(w/2)}" style="fill:#1a1a3a;stroke:#404060;stroke-width:1"/>`
+  ).join('');
+
+  return `<svg id="${svgId}" class="hand-svg" viewBox="0 0 130 200" xmlns="http://www.w3.org/2000/svg">
+    <defs><filter id="fglow-${side}"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+    ${isLeft ? palmLeft : palmRight}
+    ${fingersHTML}
+    ${isLeft ? thumbLeft : thumbRight}
+  </svg>`;
+}
+
+const HandDiagramRenderer = {
+  setActiveZone(zoneId, containerId) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    const zone = ZONE_DEFINITIONS[zoneId];
+
+    // Determine which side(s) to highlight
+    const isLeft = ['LP','LR','LM','LI'].includes(zoneId);
+    const isRight = ['RP','RR','RM','RI'].includes(zoneId);
+    const isThumb = zoneId === 'TH';
+
+    // Dim/show hands
+    const leftSvg = container.querySelector('#hand-left');
+    const rightSvg = container.querySelector('#hand-right');
+    if (leftSvg) leftSvg.classList.toggle('dim', !isLeft && !isThumb);
+    if (rightSvg) rightSvg.classList.toggle('dim', !isRight && !isThumb);
+
+    // Highlight fingers
+    container.querySelectorAll('.finger').forEach(f => {
+      const fzone = f.dataset.zone;
+      const active = fzone === zoneId || (isThumb && fzone === 'TH');
+      f.style.fill = active ? zone.color + '88' : '#1a1a3a';
+      f.style.stroke = active ? zone.color : '#404060';
+      f.style.strokeWidth = active ? '2' : '1';
+      if (active) f.style.filter = `drop-shadow(0 0 6px ${zone.color})`;
+      else f.style.filter = '';
+    });
+  },
+
+  animateFinger(zoneId) {
+    // Brief pulse on active finger
+    const ids = {
+      LP: '#finger-LP', LR: '#finger-LR', LM: '#finger-LM', LI: '#finger-LI',
+      RI: '#finger-RI', RM: '#finger-RM', RR: '#finger-RR', RP: '#finger-RP',
+      TH: '#finger-LT, #finger-RT',
+    };
+    const sel = ids[zoneId];
+    if (!sel) return;
+    sel.split(',').forEach(s => {
+      const el = document.querySelector(s.trim());
+      if (el) {
+        el.style.transform = 'scale(1.15)';
+        el.style.transformOrigin = 'center';
+        setTimeout(() => { el.style.transform = ''; }, 120);
+      }
+    });
+  },
+
+  reset(containerId) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    container.querySelectorAll('.finger').forEach(f => {
+      f.style.fill = '#1a1a3a';
+      f.style.stroke = '#404060';
+      f.style.strokeWidth = '1';
+      f.style.filter = '';
+    });
+    container.querySelectorAll('.hand-svg').forEach(h => h.classList.remove('dim'));
+  },
+};
+
+// ═══════════════════════════════════════════════════════
+// SECTION 10: UI EFFECTS
+// ═══════════════════════════════════════════════════════
+
+const UIEffects = {
+  screenFlash() {
+    const el = document.getElementById('screen-flash');
+    el.classList.remove('flash');
+    void el.offsetWidth;
+    el.classList.add('flash');
+  },
+
+  comboFlash(count) {
+    const el = document.getElementById('combo-flash');
+    el.textContent = `CHAIN HACK ×${count}`;
+    el.classList.remove('flash');
+    void el.offsetWidth;
+    el.classList.add('flash');
+  },
+
+  achievementToast(name) {
+    const toast = document.getElementById('achievement-toast');
+    const nameEl = document.getElementById('toast-name');
+    nameEl.textContent = name;
+    toast.classList.add('show');
+    setTimeout(() => toast.classList.remove('show'), 3500);
+  },
+
+  sparks(el) {
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    for (let i = 0; i < 5; i++) {
+      const s = document.createElement('span');
+      s.className = 'spark';
+      const angle = (Math.PI * 2 / 5) * i + Math.random() * 0.5;
+      const dist = 20 + Math.random() * 30;
+      const tx = Math.cos(angle) * dist;
+      const ty = Math.sin(angle) * dist;
+      s.style.cssText = `left:${cx}px;top:${cy}px;--tx:${tx}px;--ty:${ty}px;animation:sparkAnim 0.4s ease-out forwards;`;
+      document.body.appendChild(s);
+      s.addEventListener('animationend', () => s.remove());
+    }
+  },
+
+  matrixRain() {
+    const canvas = document.getElementById('matrix-canvas');
+    const ctx = canvas.getContext('2d');
+    const chars = 'アイウエオカキクケコサシスセソタチツテトナニヌネノ0123456789ABCDEF<>{}[];';
+    let cols, drops;
+
+    function init() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      cols = Math.floor(canvas.width / 16);
+      drops = Array(cols).fill(1).map(() => Math.floor(Math.random() * canvas.height / 16));
+    }
+
+    function draw() {
+      ctx.fillStyle = 'rgba(5,5,16,0.05)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#00ff88';
+      ctx.font = '14px monospace';
+      for (let i = 0; i < cols; i++) {
+        const ch = chars[Math.floor(Math.random() * chars.length)];
+        ctx.fillText(ch, i * 16, drops[i] * 16);
+        if (drops[i] * 16 > canvas.height && Math.random() > 0.975) drops[i] = 0;
+        drops[i]++;
+      }
+    }
+
+    init();
+    window.addEventListener('resize', init);
+    setInterval(draw, 50);
+  },
+};
+
+// ═══════════════════════════════════════════════════════
+// SECTION 11: ACHIEVEMENT SYSTEM
+// ═══════════════════════════════════════════════════════
+
+const AchievementSystem = {
+  check() {
+    const d = Store.data;
+    const checks = [
+      { id: 'home_row_hero', cond: () => ['LI','RI'].every(id => d.zones[id].stars >= 1) },
+      { id: 'full_grid',     cond: () => Object.values(d.zones).every(z => z.stars >= 3) },
+      { id: 'speed_demon',   cond: () => d.raceScores.some(s => s.wpm >= 80) },
+      { id: 'accuracy_ace',  cond: () => d.raceScores.some(s => s.accuracy >= 98) },
+      { id: 'week_streak',   cond: () => d.currentStreak >= 7 },
+    ];
+    for (const { id, cond } of checks) {
+      if (!d.achievements[id].unlocked && cond()) {
+        d.achievements[id].unlocked = true;
+        d.achievements[id].unlockedAt = new Date().toISOString();
+        Store.save();
+        const def = ACHIEVEMENT_DEFS.find(a => a.id === id);
+        if (def) UIEffects.achievementToast(def.name);
+      }
+    }
+  },
+};
+
+// ═══════════════════════════════════════════════════════
+// SECTION 12: GALAXY MAP RENDERER
+// ═══════════════════════════════════════════════════════
+
+const GalaxyRenderer = {
+  render() {
+    const svg = document.getElementById('galaxy-svg');
+    if (!svg) return;
+
+    let html = '';
+
+    // Lines first (behind nodes)
+    for (const [a, b] of GALAXY_CONNECTIONS) {
+      const [ax, ay] = GALAXY_POSITIONS[a];
+      const [bx, by] = GALAXY_POSITIONS[b];
+      const za = Store.data.zones[a], zb = Store.data.zones[b];
+      const bothUnlocked = za.unlocked && zb.unlocked;
+      const color = bothUnlocked ? '#00ffff33' : '#ffffff11';
+      html += `<line x1="${ax}" y1="${ay}" x2="${bx}" y2="${by}" stroke="${color}" stroke-width="1" stroke-dasharray="4 4"/>`;
+    }
+
+    // Zone nodes
+    for (const [zid, pos] of Object.entries(GALAXY_POSITIONS)) {
+      const [x, y] = pos;
+      const zone = ZONE_DEFINITIONS[zid];
+      const zstate = Store.data.zones[zid];
+
+      let fill, stroke, r, textColor, pulse;
+      if (!zstate.unlocked) {
+        fill = '#0a0a1f'; stroke = '#404060'; r = 14; textColor = '#404060'; pulse = '';
+      } else if (zstate.stars === 0) {
+        fill = '#0d0d22'; stroke = zone.color; r = 16; textColor = zone.color; pulse = `animation:nodePulse 2s ease-in-out infinite`;
+      } else {
+        fill = zone.color + 'aa'; stroke = zone.color; r = 18; textColor = '#ffffff';
+        pulse = `animation:nodePulse 3s ease-in-out infinite`;
+      }
+
+      const starsStr = zstate.unlocked ? '★'.repeat(zstate.stars) + '☆'.repeat(3 - zstate.stars) : '🔒';
+      const clickable = zstate.unlocked ? `class="galaxy-node" data-zone="${zid}" style="cursor:pointer"` : `style="cursor:not-allowed"`;
+
+      const crownY = y - r - 14;
+      const crown = zstate.stars > 0 ? `
+        <text x="${x}" y="${crownY}" text-anchor="middle" font-size="11" style="filter:drop-shadow(0 0 4px ${zone.color})">👑</text>` : '';
+
+      html += `<g ${clickable}>
+        <circle cx="${x}" cy="${y}" r="${r + 6}" fill="transparent"/>
+        <circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${zstate.unlocked ? 1.5 : 1}" filter="${zstate.unlocked ? 'url(#node-glow)' : 'none'}" style="${pulse}"/>
+        ${crown}
+        <text x="${x}" y="${y + 4}" text-anchor="middle" font-family="Orbitron,monospace" font-size="8" fill="${textColor}" font-weight="700">${zid}</text>
+        <text x="${x}" y="${y + 34}" text-anchor="middle" font-family="Orbitron,monospace" font-size="9" fill="${textColor}" opacity="0.8">${zstate.unlocked ? starsStr : '🔒'}</text>
+        <text x="${x}" y="${y + 47}" text-anchor="middle" font-family="Orbitron,monospace" font-size="7" fill="${textColor}" opacity="0.5">${zone.district.slice(0, 12)}</text>
+      </g>`;
+    }
+
+    svg.innerHTML = `<defs><filter id="node-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>` + html;
+  },
+};
+
+// ═══════════════════════════════════════════════════════
+// SECTION 13: SCREEN RENDERERS
+// ═══════════════════════════════════════════════════════
+
+const Screens = {
+  'screen-hub'(params) {
+    const d = Store.data;
+    const lvl = Store.getLevel();
+    const xpForThisLevel = Store.getXPForLevel(lvl);
+    const xpForNextLevel = Store.getXPForLevel(lvl + 1);
+    const xpProgress = xpForNextLevel > xpForThisLevel
+      ? Math.min(100, Math.round(((d.totalXP - xpForThisLevel) / (xpForNextLevel - xpForThisLevel)) * 100))
+      : 100;
+
+    document.getElementById('hub-player-name').textContent = d.playerName || 'AGENT';
+    document.getElementById('hub-streak').textContent = d.currentStreak + (d.currentStreak === 1 ? ' DAY' : ' DAYS') + (d.currentStreak >= 7 ? ' 🔥' : '');
+    document.getElementById('hub-level').textContent = 'LVL ' + lvl;
+    document.getElementById('xp-fill').style.width = xpProgress + '%';
+    document.getElementById('hub-xp').textContent = d.totalXP + ' XP · LVL ' + lvl + ' → ' + (lvl + 1);
+
+    const ach = document.getElementById('hub-achievements');
+    ach.innerHTML = ACHIEVEMENT_DEFS.map(a => {
+      const unlocked = d.achievements[a.id].unlocked;
+      return `<span class="badge ${unlocked ? 'unlocked' : ''}" title="${a.desc}">${unlocked ? '★ ' : ''}${a.name}</span>`;
+    }).join('');
+  },
+
+  'screen-race-select'(params) {
+    // Restore selections from state
+    const diff = AppState.raceDifficulty || 'easy';
+    const dur = AppState.raceDuration || 60;
+    document.querySelectorAll('#diff-opts .btn').forEach(b => {
+      b.classList.toggle('selected', b.dataset.diff === diff);
+    });
+    document.querySelectorAll('#dur-opts .btn').forEach(b => {
+      b.classList.toggle('selected', b.dataset.dur === String(dur));
+    });
+  },
+
+  'screen-race'(params) {
+    const { difficulty, duration } = params;
+    RaceEngine.start(difficulty, duration);
+  },
+
+  'screen-race-results'(params) {
+    const { wpm, accuracy, errors, words, xp, isHighScore } = params;
+    document.getElementById('res-wpm').textContent = wpm;
+    document.getElementById('res-acc').textContent = accuracy + '%';
+    document.getElementById('res-errors').textContent = errors;
+    document.getElementById('res-words').textContent = words;
+    document.getElementById('res-xp').textContent = '+' + xp + ' XP';
+    document.getElementById('new-high-score-msg').style.display = isHighScore ? 'block' : 'none';
+  },
+
+  'screen-galaxy'(params) {
+    GalaxyRenderer.render();
+    const nextTier = this._nextTierToUnlock();
+    const info = document.getElementById('galaxy-tier-info');
+    if (info) {
+      if (nextTier === null) {
+        info.textContent = 'ALL ZONES UNLOCKED · CONQUER THEM ALL';
+      } else {
+        const needed = Object.keys(ZONE_DEFINITIONS).filter(id => ZONE_DEFINITIONS[id].tier === nextTier - 1 && Store.data.zones[id].stars < 1);
+        info.textContent = needed.length > 0 ? `CONQUER ${needed.join(', ')} TO UNLOCK TIER ${nextTier}` : '';
+      }
+    }
+  },
+
+  _nextTierToUnlock() {
+    for (let t = 1; t <= 3; t++) {
+      if (Object.keys(ZONE_DEFINITIONS).some(id => ZONE_DEFINITIONS[id].tier === t && !Store.data.zones[id].unlocked)) return t;
+    }
+    return null;
+  },
+
+  'screen-zone-brief'(params) {
+    const { zoneId, round } = params;
+    const zone = ZONE_DEFINITIONS[zoneId];
+    const zstate = Store.data.zones[zoneId];
+
+    document.getElementById('brief-district').textContent = zone.district;
+    document.getElementById('brief-district').style.color = zone.color;
+    document.getElementById('brief-district').style.textShadow = `0 0 8px ${zone.color}, 0 0 20px ${zone.color}55`;
+    document.getElementById('brief-finger').textContent = 'FINGER: ' + zone.finger.toUpperCase();
+
+    const keysEl = document.getElementById('brief-keys');
+    keysEl.innerHTML = zone.keys.map(k => `<span class="key-chip">${k === ' ' ? 'SPACE' : k.toUpperCase()}</span>`).join('');
+
+    // Hands
+    const handsEl = document.getElementById('brief-hands');
+    handsEl.innerHTML = buildHandSVG('left') + buildHandSVG('right');
+    HandDiagramRenderer.setActiveZone(zoneId, 'brief-hands');
+
+    const drills = zstate.drillsCompleted;
+    const progress = document.getElementById('brief-progress');
+    const instructions = document.getElementById('brief-instructions');
+
+    if (drills >= 3) {
+      progress.textContent = `DRILL COMPLETE — BOSS FIGHT UNLOCKED`;
+      instructions.textContent = `You've completed all 3 drill rounds.\nThe boss fight will test your recall WITHOUT hints.\nAchieve 85%+ accuracy for 3 stars.`;
+      document.getElementById('brief-start-btn').textContent = 'ENTER BOSS FIGHT';
+      document.getElementById('brief-start-btn').className = 'btn btn-large btn-red';
+    } else {
+      progress.textContent = `DRILL ROUND ${drills + 1} OF 3`;
+      instructions.textContent = `Type only the characters assigned to your ${zone.finger}.\nThe hand diagram will highlight the correct finger.\nBuild your combo for maximum hack points!`;
+      document.getElementById('brief-start-btn').textContent = 'INITIATE HACK';
+      document.getElementById('brief-start-btn').className = 'btn btn-large btn-magenta';
+    }
+
+    // Wire start button
+    const startBtn = document.getElementById('brief-start-btn');
+    startBtn._zoneId = zoneId;
+  },
+
+  'screen-drill'(params) {
+    const { zoneId, round } = params;
+    const zone = ZONE_DEFINITIONS[zoneId];
+
+    document.getElementById('drill-district').textContent = zone.district;
+    document.getElementById('drill-round').textContent = `${round}/3`;
+
+    // Hands
+    const handsEl = document.getElementById('drill-hands');
+    handsEl.innerHTML = buildHandSVG('left') + buildHandSVG('right');
+    HandDiagramRenderer.setActiveZone(zoneId, 'drill-hands');
+
+    // Keyboard
+    KeyboardRenderer.render('drill-keyboard', zoneId);
+
+    DrillEngine.start(zoneId, false, round);
+  },
+
+  'screen-boss'(params) {
+    const { zoneId } = params;
+    const zone = ZONE_DEFINITIONS[zoneId];
+
+    document.getElementById('boss-zone-name').textContent = zone.district;
+    document.getElementById('boss-zone-name').style.color = zone.color;
+    document.getElementById('boss-timer').textContent = '33';
+    document.getElementById('boss-timer').style.color = '';
+
+    // Apply glitch after a moment
+    setTimeout(() => {
+      const el = document.getElementById('boss-zone-name');
+      if (el) { el.classList.add('glitch'); setTimeout(() => el.classList.remove('glitch'), 800); }
+    }, 400);
+
+    KeyboardRenderer.render('boss-keyboard', zoneId);
+    DrillEngine.start(zoneId, true, 4);
+  },
+
+  'screen-zone-results'(params) {
+    const { isBoss, stars, wpm, accuracy, maxCombo, zoneId } = params;
+
+    const zone = ZONE_DEFINITIONS[zoneId];
+    document.getElementById('zone-res-type').textContent = isBoss ? 'BOSS DEFEATED' : 'DRILL COMPLETE';
+    document.getElementById('zone-res-district').textContent = zone.district;
+    document.getElementById('zone-res-wpm').textContent = wpm;
+    document.getElementById('zone-res-acc').textContent = accuracy + '%';
+    document.getElementById('zone-res-combo').textContent = maxCombo;
+
+    const starEls = ['star-1','star-2','star-3'];
+    starEls.forEach((id, i) => {
+      const el = document.getElementById(id);
+      el.classList.remove('lit');
+      if (isBoss && i < stars) {
+        setTimeout(() => { el.classList.add('lit'); }, 200 + i * 300);
+      }
+    });
+
+    const msg = document.getElementById('zone-res-msg');
+    if (isBoss) {
+      if (stars === 3) {
+        msg.textContent = `DISTRICT CONQUERED! Perfect execution.\n3 stars awarded.`;
+        msg.className = 'zone-results-msg conquered';
+      } else if (stars === 2) {
+        msg.textContent = `District secured with ${stars} stars.\nTry again for a perfect run!`;
+        msg.className = 'zone-results-msg';
+      } else {
+        msg.textContent = `District taken — ${stars} star. Keep practicing!`;
+        msg.className = 'zone-results-msg';
+      }
+    } else {
+      const zstate = Store.data.zones[zoneId];
+      const drills = zstate.drillsCompleted;
+      msg.textContent = drills >= 3
+        ? 'All drills complete! Return to briefing to face the BOSS FIGHT.'
+        : `Round complete. ${3 - drills} drill(s) remaining before boss fight.`;
+      msg.className = 'zone-results-msg';
+    }
+
+    const btn = document.getElementById('zone-res-continue-btn');
+    btn._continueParams = params;
+    btn.textContent = isBoss ? 'RETURN TO GALAXY' : 'CONTINUE';
+  },
+
+  'screen-boss-fail'(params) {
+    const { zoneId, wpm, accuracy, timedOut } = params;
+    const zone = ZONE_DEFINITIONS[zoneId];
+    document.getElementById('boss-fail-district').textContent = zone.district;
+    document.getElementById('boss-fail-district').style.color = zone.color;
+    document.getElementById('boss-fail-wpm').textContent = wpm;
+    document.getElementById('boss-fail-acc').textContent = accuracy + '%';
+    const msg = document.getElementById('boss-fail-msg');
+    msg.textContent = timedOut ? 'TIME\'S UP — DISTRICT HELD.' : `${accuracy}% ACCURACY — 90% REQUIRED.`;
+    document.getElementById('boss-fail-retry-btn')._zoneId = zoneId;
+  },
+
+  'screen-scores'(params) {
+    this._renderScores('all');
+    AppState.scoreFilter = 'all';
+    document.querySelectorAll('.scores-filters .btn').forEach(b => {
+      b.classList.toggle('selected', b.dataset.filter === 'all');
+    });
+  },
+
+  _renderScores(filter) {
+    const tbody = document.getElementById('scores-tbody');
+    let scores = Store.data.raceScores;
+    if (filter && filter !== 'all') {
+      if (['30','60','120'].includes(filter)) {
+        scores = scores.filter(s => String(s.duration) === filter);
+      } else {
+        scores = scores.filter(s => s.difficulty === filter);
+      }
+    }
+    scores = [...scores].sort((a, b) => b.wpm - a.wpm).slice(0, 20);
+
+    if (scores.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="6" class="no-scores">NO SCORES YET — RACE TO SET RECORDS</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = scores.map((s, i) => {
+      const rankClass = i === 0 ? 'rank-gold' : i === 1 ? 'rank-silver' : i === 2 ? 'rank-bronze' : '';
+      const date = new Date(s.timestamp).toLocaleDateString();
+      return `<tr>
+        <td class="${rankClass}">${i + 1}</td>
+        <td style="color:var(--neon-cyan);font-weight:700">${s.wpm}</td>
+        <td>${s.accuracy}%</td>
+        <td style="text-transform:uppercase">${s.difficulty}</td>
+        <td>${s.duration}s</td>
+        <td style="color:var(--text-mid)">${date}</td>
+      </tr>`;
+    }).join('');
+  },
+};
+
+// ═══════════════════════════════════════════════════════
+// SECTION 14: APP STATE & EVENT HANDLING
+// ═══════════════════════════════════════════════════════
+
+const AppState = {
+  raceDifficulty: 'easy',
+  raceDuration: 60,
+  scoreFilter: 'all',
+  currentZoneId: null,
+};
+
+// Race complete event
+document.addEventListener('race:complete', (e) => {
+  const { wpm, accuracy, errors, difficulty, duration, words } = e.detail;
+  const xp = Math.floor(wpm * (accuracy / 100) * 2);
+  Store.updateStreak();
+  Store.awardXP(xp);
+
+  const prevBest = Store.data.raceScores.filter(s => s.difficulty === difficulty && s.duration === duration);
+  const isHighScore = prevBest.length === 0 || wpm > Math.max(...prevBest.map(s => s.wpm));
+
+  Store.addRaceScore({ wpm, accuracy, errors, difficulty, duration, words, timestamp: new Date().toISOString() });
+  AchievementSystem.check();
+
+  Router.go('screen-race-results', { wpm, accuracy, errors, words, xp, isHighScore });
+});
+
+// Drill complete event
+document.addEventListener('drill:complete', (e) => {
+  const { wpm, accuracy, points, maxCombo, isBoss, zoneId, round, timedOut } = e.detail;
+
+  if (isBoss) {
+    const failed = timedOut || accuracy < 90;
+
+    if (failed) {
+      Router.go('screen-boss-fail', { zoneId, wpm, accuracy, timedOut });
+      return;
+    }
+
+    let stars = 0;
+    if (accuracy >= 85 && wpm >= 20) stars = 3;
+    else if (accuracy >= 70) stars = 2;
+    else stars = 1;
+
+    const zstate = Store.data.zones[zoneId];
+    const prevStars = zstate.stars;
+    const newStars = Math.max(prevStars, stars);
+    Store.updateZone(zoneId, {
+      stars: newStars,
+      bestAccuracy: Math.max(zstate.bestAccuracy, accuracy),
+      bestWPM: Math.max(zstate.bestWPM, wpm),
+      drillsCompleted: 0, // reset for next session
+    });
+    Store.updateStreak();
+    Store.awardXP(stars * 50);
+    Store.checkTierUnlocks();
+    AchievementSystem.check();
+
+    Router.go('screen-zone-results', { isBoss: true, stars, wpm, accuracy, maxCombo, zoneId });
+  } else {
+    const zstate = Store.data.zones[zoneId];
+    const newDrills = zstate.drillsCompleted + 1;
+    Store.updateZone(zoneId, { drillsCompleted: newDrills });
+    Store.updateStreak();
+    Store.awardXP(points > 0 ? Math.floor(points / 10) : 5);
+    AchievementSystem.check();
+
+    Router.go('screen-zone-results', { isBoss: false, stars: 0, wpm, accuracy, maxCombo, zoneId, round });
+  }
+});
+
+// Global keydown
+document.addEventListener('keydown', (e) => {
+  const screen = Router.current;
+  if (screen === 'screen-race') {
+    if (e.key === 'Backspace' || e.key === ' ') e.preventDefault();
+    RaceEngine.handleKey(e.key);
+  } else if (screen === 'screen-drill') {
+    if (e.key === ' ') e.preventDefault();
+    DrillEngine.handleKey(e.key);
+  } else if (screen === 'screen-boss') {
+    if (e.key === ' ') e.preventDefault();
+    DrillEngine.handleKey(e.key);
+  } else if (screen === 'screen-boot') {
+    if (e.key === 'Enter') document.getElementById('boot-btn').click();
+  } else if (screen === 'screen-race-select') {
+    if (e.key === 'Enter') document.getElementById('race-start-btn').click();
+  } else if (screen === 'screen-race-results') {
+    if (e.key === 'Enter') document.getElementById('res-again-btn').click();
+  } else if (screen === 'screen-zone-brief') {
+    if (e.key === 'Enter') document.getElementById('brief-start-btn').click();
+  } else if (screen === 'screen-zone-results') {
+    if (e.key === 'Enter') document.getElementById('zone-res-continue-btn').click();
+  } else if (screen === 'screen-boss-fail') {
+    if (e.key === 'Enter') document.getElementById('boss-fail-retry-btn').click();
+  }
+});
+
+// Button click handler
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[id], .btn, .galaxy-node');
+  if (!t) return;
+
+  const id = t.id;
+
+  if (id === 'boot-btn') {
+    const name = document.getElementById('player-name-input').value.trim().toUpperCase() || 'AGENT';
+    Store.data.playerName = name;
+    Store.save();
+    Store.updateStreak();
+    Router.go('screen-hub');
+    return;
+  }
+
+  if (id === 'hub-race-btn') { Router.go('screen-race-select'); return; }
+  if (id === 'hub-trainer-btn') { Router.go('screen-galaxy'); return; }
+  if (id === 'hub-scores-btn') { Router.go('screen-scores'); return; }
+  if (id === 'race-select-back') { Router.go('screen-hub'); return; }
+  if (id === 'galaxy-back-btn') { Router.go('screen-hub'); return; }
+  if (id === 'scores-back-btn') { Router.go('screen-hub'); return; }
+  if (id === 'brief-back-btn') { Router.go('screen-galaxy'); return; }
+  if (id === 'boss-fail-galaxy-btn') { Router.go('screen-galaxy'); return; }
+  if (id === 'boss-fail-retry-btn') {
+    const zoneId = t._zoneId || AppState.currentZoneId;
+    DrillEngine.stop();
+    Router.go('screen-boss', { zoneId });
+    return;
+  }
+
+  if (id === 'race-start-btn') {
+    RaceEngine.stop();
+    Router.go('screen-race', { difficulty: AppState.raceDifficulty, duration: AppState.raceDuration });
+    return;
+  }
+
+  if (id === 'res-hub-btn') { Router.go('screen-hub'); return; }
+  if (id === 'res-again-btn') {
+    Router.go('screen-race', { difficulty: AppState.raceDifficulty, duration: AppState.raceDuration });
+    return;
+  }
+
+  // Difficulty selector
+  if (t.dataset.diff) {
+    AppState.raceDifficulty = t.dataset.diff;
+    document.querySelectorAll('#diff-opts .btn').forEach(b => b.classList.toggle('selected', b.dataset.diff === t.dataset.diff));
+    return;
+  }
+
+  // Duration selector
+  if (t.dataset.dur) {
+    AppState.raceDuration = parseInt(t.dataset.dur);
+    document.querySelectorAll('#dur-opts .btn').forEach(b => b.classList.toggle('selected', b.dataset.dur === t.dataset.dur));
+    return;
+  }
+
+  // Score filter
+  if (t.dataset.filter && Router.current === 'screen-scores') {
+    AppState.scoreFilter = t.dataset.filter;
+    document.querySelectorAll('.scores-filters .btn').forEach(b => b.classList.toggle('selected', b.dataset.filter === t.dataset.filter));
+    Screens._renderScores(t.dataset.filter);
+    return;
+  }
+
+  // Galaxy zone node click
+  if (t.classList.contains('galaxy-node') && t.dataset.zone) {
+    const zoneId = t.dataset.zone;
+    AppState.currentZoneId = zoneId;
+    Router.go('screen-zone-brief', { zoneId });
+    return;
+  }
+
+  // Zone briefing: start drill/boss
+  if (id === 'brief-start-btn') {
+    const zoneId = t._zoneId || AppState.currentZoneId;
+    if (!zoneId) return;
+    const zstate = Store.data.zones[zoneId];
+    DrillEngine.stop();
+    if (zstate.drillsCompleted >= 3) {
+      Router.go('screen-boss', { zoneId });
+    } else {
+      Router.go('screen-drill', { zoneId, round: zstate.drillsCompleted + 1 });
+    }
+    return;
+  }
+
+  // Zone results: continue
+  if (id === 'zone-res-continue-btn') {
+    const params = t._continueParams || {};
+    if (params.isBoss) {
+      Router.go('screen-galaxy');
+    } else {
+      const zstate = Store.data.zones[params.zoneId];
+      if (zstate.drillsCompleted >= 3) {
+        Router.go('screen-zone-brief', { zoneId: params.zoneId });
+      } else {
+        Router.go('screen-zone-brief', { zoneId: params.zoneId });
+      }
+    }
+    return;
+  }
+});
+
+// ═══════════════════════════════════════════════════════
+// SECTION 15: INIT
+// ═══════════════════════════════════════════════════════
+
+(function init() {
+  Store.load();
+  UIEffects.matrixRain();
+
+  // If player has a name, skip boot
+  if (Store.data.playerName) {
+    document.getElementById('screen-boot').classList.remove('active');
+    Router.go('screen-hub');
+  }
+
+  // Boot input enter key focus
+  const nameInput = document.getElementById('player-name-input');
+  if (nameInput) nameInput.focus();
+})();
+</script>
+</body>
+</html>
